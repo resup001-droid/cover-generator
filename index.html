@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>9:16 竖屏视频封面生成器</title>
+  <style>
+    :root {
+      --bg-page: #EFECE6;
+      --card-bg: #FFFFFF;
+      --ink: #2B2926;
+      --muted: #6E6A63;
+      --border: #E2DDD4;
+      --accent: #2B2926;
+      --accent-ink: #F5F0E6;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px 14px 96px;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-page);
+      color: var(--ink);
+    }
+
+    .app {
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 6px 20px rgba(43, 41, 38, 0.05);
+    }
+
+    .preview-wrap {
+      display: flex;
+      justify-content: center;
+      background: #E6E1D8;
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    canvas {
+      width: 100%;
+      max-width: 320px;
+      aspect-ratio: 9 / 16;
+      border-radius: 12px;
+      display: block;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .field:last-child { margin-bottom: 0; }
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    textarea, input[type="text"], select {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      color: var(--ink);
+      background: #FAF9F6;
+      outline: none;
+    }
+
+    textarea {
+      min-height: 88px;
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .swatch {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #FAF9F6;
+      padding: 8px 10px;
+      cursor: pointer;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+
+    .swatch.active {
+      border-color: var(--ink);
+      background: #F4F1EB;
+      transform: translateY(-1px);
+    }
+
+    .swatch-chip {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid rgba(43, 41, 38, 0.18);
+      flex-shrink: 0;
+    }
+
+    .swatch-meta {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+      min-width: 0;
+    }
+
+    .swatch-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .swatch-hex {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .row-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-secondary {
+      border: 1px solid var(--border);
+      background: #FAF9F6;
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .sticky-bar {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+      background: rgba(239, 236, 230, 0.92);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: center;
+      z-index: 20;
+    }
+
+    .btn-download {
+      width: 100%;
+      max-width: 520px;
+      border: none;
+      border-radius: 14px;
+      padding: 14px 18px;
+      font-size: 15px;
+      font-weight: 700;
+      background: var(--accent);
+      color: var(--accent-ink);
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(43, 41, 38, 0.22);
+    }
+
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <div class="preview-wrap">
+        <canvas id="coverCanvas" width="1080" height="1920"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="field">
+        <label for="topicInput">中间主题（支持回车换行，自动居中）</label>
+        <textarea id="topicInput" placeholder="输入本条视频的主题，例如：Cordless No-Drill Cellular Shades"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="ctaSelect">底部 CTA 预设（10 条地道双语 · 英前中后）</label>
+        <select id="ctaSelect"></select>
+      </div>
+
+      <div class="field">
+        <label for="ctaInput">底部 CTA 文本（可继续微调）</label>
+        <input id="ctaInput" type="text" />
+      </div>
+
+      <div class="field">
+        <label>背景预设（默认最后一个：深炭灰 #2B2926）</label>
+        <div class="swatch-grid" id="swatchGroup"></div>
+        <div class="row-actions">
+          <label class="btn-secondary" for="bgImageInput" style="margin:0;">上传背景图</label>
+          <input id="bgImageInput" type="file" accept="image/*" hidden />
+          <button class="btn-secondary" id="clearBgImageBtn" type="button">清除背景图</button>
+        </div>
+        <div class="hint">顶部默认留空；字号固定统一；偏好自动保存在当前浏览器。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sticky-bar">
+    <button class="btn-download" id="downloadBtn" type="button">下载 1080×1920 高清封面</button>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "cover_generator_prefs_v4_dark_default";
+
+    const CTA_OPTIONS = [
+      "Follow for updates · 关注我，持续更新",
+      "Direct from the factory · 源头工厂直供",
+      "DM for a quote · 欢迎询盘报价",
+      "Request free samples · 免费寄样测试",
+      "Custom sizes available · 支持定制尺寸",
+      "Built for export · 外贸批量出口",
+      "Fresh off the line · 新品上架中",
+      "Save for later · 收藏本条备用",
+      "Share with your team · 转发给团队",
+      ""
+    ];
+
+    const BG_PRESETS = [
+      { name: "暖米色", bg: "#F5F0E6", ink: "#2B2926" },
+      { name: "奶油白", bg: "#FAF8F3", ink: "#2B2926" },
+      { name: "鼠尾草绿", bg: "#DCE4D8", ink: "#232B24" },
+      { name: "赤陶粉", bg: "#EBD5CC", ink: "#33221D" },
+      { name: "雾霾蓝", bg: "#D7E1E8", ink: "#1F2A33" },
+      { name: "深炭灰", bg: "#2B2926", ink: "#F5F0E6" }
+    ];
+
+    const DEFAULT_PRESET = BG_PRESETS[BG_PRESETS.length - 1];
+
+    const canvas = document.getElementById("coverCanvas");
+    const ctx = canvas.getContext("2d");
+    const topicInput = document.getElementById("topicInput");
+    const ctaSelect = document.getElementById("ctaSelect");
+    const ctaInput = document.getElementById("ctaInput");
+    const swatchGroup = document.getElementById("swatchGroup");
+    const bgImageInput = document.getElementById("bgImageInput");
+    const clearBgImageBtn = document.getElementById("clearBgImageBtn");
+    const downloadBtn = document.getElementById("downloadBtn");
+
+    let state = {
+      topic: "",
+      cta: CTA_OPTIONS[0],
+      bg: DEFAULT_PRESET.bg,
+      ink: DEFAULT_PRESET.ink,
+      bgImageDataUrl: ""
+    };
+
+    let uploadedImg = null;
+
+    function loadPrefs() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (saved) {
+          state = { ...state, ...saved };
+        }
+      } catch (_) {}
+    }
+
+    function savePrefs() {
+      try {
+        const toSave = { ...state };
+        delete toSave.topic;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+      } catch (_) {}
+    }
+
+    function initCtaSelect() {
+      CTA_OPTIONS.forEach((opt) => {
+        const option = document.createElement("option");
+        option.value = opt;
+        option.textContent = opt || "Blank · （留空不显示）";
+        ctaSelect.appendChild(option);
+      });
+      ctaSelect.value = CTA_OPTIONS.includes(state.cta) ? state.cta : "";
+      ctaInput.value = state.cta;
+    }
+
+    function initSwatches() {
+      BG_PRESETS.forEach((preset) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "swatch" + (state.bg === preset.bg ? " active" : "");
+        btn.title = `${preset.name} ${preset.bg}`;
+
+        const chip = document.createElement("span");
+        chip.className = "swatch-chip";
+        chip.style.background = preset.bg;
+
+        const meta = document.createElement("span");
+        meta.className = "swatch-meta";
+        meta.innerHTML = `<span class="swatch-name">${preset.name}</span><span class="swatch-hex">${preset.bg}</span>`;
+
+        btn.appendChild(chip);
+        btn.appendChild(meta);
+
+        btn.addEventListener("click", () => {
+          state.bg = preset.bg;
+          state.ink = preset.ink;
+          document.querySelectorAll(".swatch").forEach((el) => el.classList.remove("active"));
+          btn.classList.add("active");
+          savePrefs();
+          render();
+        });
+        swatchGroup.appendChild(btn);
+      });
+    }
+
+    function wrapLines(text, maxWidth, font) {
+      ctx.font = font;
+      const paragraphs = (text || "").split("\n");
+      const lines = [];
+      for (const p of paragraphs) {
+        if (!p) {
+          lines.push("");
+          continue;
+        }
+        let line = "";
+        for (const ch of p) {
+          const test = line + ch;
+          if (ctx.measureText(test).width > maxWidth && line) {
+            lines.push(line);
+            line = ch;
+          } else {
+            line = test;
+          }
+        }
+        lines.push(line);
+      }
+      return lines;
+    }
+
+    function drawCoverImage(img) {
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const scale = Math.max(cw / img.width, ch / img.height);
+      const dw = img.width * scale;
+      const dh = img.height * scale;
+      const dx = (cw - dw) / 2;
+      const dy = (ch - dh) / 2;
+      ctx.drawImage(img, dx, dy, dw, dh);
+      ctx.fillStyle = state.ink === "#F5F0E6"
+        ? "rgba(43, 41, 38, 0.72)"
+        : "rgba(245, 240, 230, 0.72)";
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    function render() {
+      const cw = canvas.width;
+      const ch = canvas.height;
+      ctx.clearRect(0, 0, cw, ch);
+
+      ctx.fillStyle = state.bg;
+      ctx.fillRect(0, 0, cw, ch);
+
+      if (uploadedImg) {
+        drawCoverImage(uploadedImg);
+      }
+
+      // 顶部默认留空，不绘制顶部标签
+
+      // 固定字号居中主题
+      const titleFont = "700 84px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      const lineHeight = 122;
+      const lines = wrapLines(state.topic, 880, titleFont);
+      const totalHeight = lines.length * lineHeight;
+      let startY = ch / 2 - totalHeight / 2 + lineHeight * 0.65;
+
+      ctx.fillStyle = state.ink;
+      ctx.font = titleFont;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "alphabetic";
+
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, cw / 2, startY + idx * lineHeight);
+      });
+
+      // 底部英前中后双语 CTA
+      if (state.cta && state.cta.trim()) {
+        ctx.font = "500 33px 'PingFang SC', 'Microsoft YaHei', sans-serif";
+        ctx.globalAlpha = 0.85;
+        ctx.fillText(state.cta.trim(), cw / 2, ch - 150);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function loadUploadedImage(dataUrl) {
+      if (!dataUrl) {
+        uploadedImg = null;
+        render();
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        uploadedImg = img;
+        render();
+      };
+      img.src = dataUrl;
+    }
+
+    loadPrefs();
+    initCtaSelect();
+    initSwatches();
+    topicInput.value = state.topic;
+    if (state.bgImageDataUrl) {
+      loadUploadedImage(state.bgImageDataUrl);
+    } else {
+      render();
+    }
+
+    topicInput.addEventListener("input", () => {
+      state.topic = topicInput.value;
+      render();
+    });
+
+    ctaSelect.addEventListener("change", () => {
+      state.cta = ctaSelect.value;
+      ctaInput.value = state.cta;
+      savePrefs();
+      render();
+    });
+
+    ctaInput.addEventListener("input", () => {
+      state.cta = ctaInput.value;
+      ctaSelect.value = CTA_OPTIONS.includes(state.cta) ? state.cta : "";
+      savePrefs();
+      render();
+    });
+
+    bgImageInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.bgImageDataUrl = reader.result;
+        savePrefs();
+        loadUploadedImage(state.bgImageDataUrl);
+      };
+      reader.readAsDataURL(file);
+    });
+
+    clearBgImageBtn.addEventListener("click", () => {
+      state.bgImageDataUrl = "";
+      uploadedImg = null;
+      bgImageInput.value = "";
+      savePrefs();
+      render();
+    });
+
+    downloadBtn.addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.download = "cover_9x16.png";
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+    });
+  </script>
+</body>
+</html>
